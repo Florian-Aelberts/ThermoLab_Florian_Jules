@@ -33,6 +33,10 @@ N = 40                         # Aantal deeltjes
 V_0 = 1                        # Startsnelheid van deeltjes
 RADIUS = 0.3                   # Straal van moleculen
 DT = 0.1 * RADIUS / V_0        # Tijdstap om geen botsing te missen
+#Conversie schalen
+MASS_SCALE = 4.8e-26           #massa van gemiddelde molecuul van lucht in kg
+VELOCITY_SCALE = 4e2           # m/s
+k = 1.380649e-23               # constante van Boltzmann in J/K
 ```
 
 Dan maken we weer gebruik van de klasse voor het deeltje:
@@ -160,12 +164,15 @@ Maak een alternatieve vorm van de functie `create_particles` die alle deeltjes e
 ```
 
 ```python tags=["NB4_uniform_particles"]
-# jouw antwoord
-
 def create_uniform_particles(particles):
     """ Leegmaken en opnieuw aanmaken van deeltjes met uniforme snelheid in lijst """
-    particles.clear()
-    ### YOUR CODE HERE ###
+    particles.clear()                   # lijst eerst leegmaken
+    for i in range(N):
+        vx = 0                          # geen snelheid in de x-richting
+        vy = V_0                        # alle snelheid in de y-richting
+        # willekeurige positie binnen de box
+        pos = np.random.uniform(-BOX_SIZE_0/2 + RADIUS, BOX_SIZE_0/2 - RADIUS, 2)
+        particles.append(ParticleClass(m=1.0, v=[vx, vy], r=pos, R=RADIUS))
 ```
 
 
@@ -175,12 +182,33 @@ Creëer `N` deeltjes met deze functie en plot hiervan de kinetische energie in d
 ```
 
 ```python tags=["NB4_numsteps"]
-# Jouw antwoord
+# aantal stappen om twee keer de lengte van de box af te leggen
+def calculate_num_steps():
+    return int(2 * BOX_SIZE_0 / (V_0 * DT))
 
-#def calculate_num_steps():
-#    return ...
+particles = []
+create_uniform_particles(particles)
+num_steps = calculate_num_steps()
 
-### YOUR CODE HERE ###
+energy_x = []           # kinetische energie in de x-richting
+energy_y = []           # kinetische energie in de y-richting
+times = []
+
+for i in range(num_steps):
+    take_time_step(particles)
+    # energie van alle deeltjes bij elkaar optellen
+    energy_x.append(sum([0.5 * p.m * p.v[0]**2 for p in particles]))
+    energy_y.append(sum([0.5 * p.m * p.v[1]**2 for p in particles]))
+    times.append((i + 1) * DT)          # verstreken tijd
+
+# beide energieen in een figuur plotten
+plt.figure()
+plt.xlabel(r'$t$ (a.u.)')
+plt.ylabel(r'$E_{kin}$ (a.u.)')
+plt.plot(times, energy_x, label='x-richting')
+plt.plot(times, energy_y, label='y-richting')
+plt.legend()
+plt.show()
 ```
 
 <!-- #region tags=[] -->
@@ -197,22 +225,23 @@ Om de snelheidsverdeling van de deeltjes te bepalen kan je gebruik maken van de 
 
 ```python
 particles = []
-
+num_steps = 100                         # aantal tijdstappen
 create_uniform_particles(particles)
 for i in range(num_steps):
     take_time_step(particles)
 
+# snelheid (grootte) van elk deeltje
 speeds = [np.linalg.norm(p.v) for p in particles]
 
 
+# histogram van de snelheden
 plt.figure()
 plt.xlabel('Speed')
-plt.ylabel('Count')
+plt.ylabel('Count') #dit hoort niet count te zijn aangezien density = true. Ik laat het zo staan aangezien dit een gegeven is. Later heb ik het wel aangepast.
 
 plt.hist(speeds, bins=10, fill='True', density=True)
 
 plt.show()
-
 ```
 
 ### Voldoende statistiek
@@ -224,7 +253,7 @@ Door de simulatie een aantal keer te draaien zie je dat de verdeling al een stuk
 ```python tags=["NB4_init"]
 particles = []
 num_bins = 10
-tot_counts = np.zeros(num_bins, dtype=float)
+tot_counts = np.zeros(num_bins, dtype=float)    # hier tellen we alle histogrammen op
 
 plt.figure()
 plt.xlabel('Speed')
@@ -234,12 +263,13 @@ create_uniform_particles(particles)
 
 for i in range(5000):
     take_time_step(particles)
+    # elke 250e tijdstap de snelheden meten
     if i % 250 == 0:
         speeds = [np.linalg.norm(p.v) for p in particles]
         partial_counts, bins = np.histogram(speeds, bins=num_bins, density='True', range=[0,3*V_0])
         tot_counts += partial_counts
 
-norm_counts = tot_counts / 20
+norm_counts = tot_counts / 20                   # gemiddelde over de 20 metingen
 plt.stairs(norm_counts, bins, fill='True')
 plt.show()
 ```
@@ -348,29 +378,48 @@ Maak een fit van het histogram dat je hierboven hebt gemaakt en haal hieruit de 
 ```
 
 ```python tags=["NB4_maxwell2d"]
-# Jouw antwoord
-
 particles = []
 num_bins = 20
 tot_counts = np.zeros(num_bins, dtype=float)
-
-plt.figure()
-plt.xlabel('Speed')
-plt.ylabel('Count')
 
 create_uniform_particles(particles)
 
 for i in range(5000):
     take_time_step(particles)
+    # elke 250e tijdstap de snelheden meten
     if i % 250 == 0:
         speeds = [np.linalg.norm(p.v) for p in particles]
         partial_counts, bins = np.histogram(speeds, bins=num_bins, density='True', range=[0,3*V_0])
         tot_counts += partial_counts
 
-norm_counts = tot_counts / 20
+norm_counts = tot_counts / 20           # gemiddelde over de 20 metingen
 
+# Maxwell-Boltzmann verdeling in 2D, met a = m/(kT)
 def maxwell2d(v,a):
-### YOUR CODE HERE ###
+    return a * v * np.exp(-a * v**2 / 2)
+
+bin_centers = (bins[:-1] + bins[1:]) / 2        # midden van elke bin
+popt, pcov = curve_fit(maxwell2d, bin_centers, norm_counts)
+a = popt[0]                                     # gevonden waarde uit de fit
+# temperatuur uit de fit in kelvin
+T = particles[0].m * MASS_SCALE * VELOCITY_SCALE**2 / (a * k)
+
+# verwachte temperatuur uit de beginsnelheid
+T_verwacht = particles[0].m * MASS_SCALE * (V_0 * VELOCITY_SCALE)**2 / (2 * k)
+
+print('T uit de fit =', T, "K")
+print('T verwacht =', T_verwacht, "K")
+print('a =', a)
+
+
+# histogram en fit in een figuur
+plt.figure()
+plt.xlabel(r'$v$ (a.u.)')
+plt.ylabel(r'$f_{2D}(v)$ (a.u.$^{-1}$)') #aangezien density=true is het niet count zoals boven wel wordt gedaan. 
+plt.stairs(norm_counts, bins, fill=True, label='simulatie')
+plt.plot(bin_centers, maxwell2d(bin_centers, a), 'r-', label='fit')
+plt.legend()
+plt.show()
 ```
 
 ```{exercise}
@@ -390,5 +439,83 @@ We kunnen deze opdracht makkelijk uitbreiden door de deeltjes van verschillende 
 ```
 
 ```python tags=["NB4_excellent"]
+def create_mixed_particles(particles):
+    """ Deeltjes maken waarvan de helft 4 keer zo zwaar is """
+    create_uniform_particles(particles)
+    for i in range(int(N/2)):
+        particles[i].m = 4.0            # eerste helft zwaarder maken
+
+particles = []
+speeds_light = []
+speeds_heavy = []
+create_mixed_particles(particles)
+
+for i in range(5000):
+    take_time_step(particles)
+    # elke 250e stap meten, de eerste meting overslaan
+    if i % 250 == 0 and i > 0:
+        # snelheden per massa apart opslaan
+        for p in particles:
+            if p.m == 1.0:
+                speeds_light.append(np.linalg.norm(p.v))
+            else:
+                speeds_heavy.append(np.linalg.norm(p.v))
+
+# histogram van de snelheden, elke massa een eigen kleur
+plt.figure()
+plt.xlabel(r'$v$ (a.u.)')
+plt.ylabel(r'Probability density (a.u.$^{-1}$)')
+plt.hist(speeds_light, bins=20, range=[0, 4], density=True, alpha=0.5, label=r'$m = 1$')
+plt.hist(speeds_heavy, bins=20, range=[0, 4], density=True, alpha=0.5, label=r'$m = 4$')
+plt.legend()
+plt.show()
+
+# schalen met wortel m zodat de histogrammen over elkaar vallen
+# beide massa's zitten in hetzelfde gas en hebben dus dezelfde temperatuur
+# in de verdeling komen m en v samen voor als m*v^2 = (wortel(m)*v)^2
+# dus een wortel verband
+# zware deeltjes bewegen gemiddeld 2 keer zo langzaam, dit compenseren we hiermee
+scaled_light = [v * np.sqrt(1.0) for v in speeds_light]
+scaled_heavy = [v * np.sqrt(4.0) for v in speeds_heavy]
+
+plt.figure()
+plt.xlabel(r'$\sqrt{m}\,v$ (a.u.)')
+plt.ylabel(r'Probability density (a.u.$^{-1}$)')
+plt.hist(scaled_light, bins=20, range=[0, 5], density=True, alpha=0.5, label=r'$m = 1$')
+plt.hist(scaled_heavy, bins=20, range=[0, 5], density=True, alpha=0.5, label=r'$m = 4$')
+plt.legend()
+plt.show()
+```
+
+```python
+#eigen uitbreiding. 
+# hier kijken we wat de beginsnelheid doet met de snelheidsverdeling
+# voor V_0 = 1, 2 en 3 draaien we de simulatie en plotten we de histogrammen in een figuur
+# de temperatuur gaat met V_0^2, dus bij hogere V_0 wordt de verdeling breder en lager
+plt.figure()
+plt.xlabel(r'$v$ (a.u.)')
+plt.ylabel(r'Probability density (a.u.$^{-1}$)')
+
+for V_0 in [1, 2, 3]:
+    particles = []
+    speeds = []
+    create_uniform_particles(particles)
+    for i in range(5000):
+        take_time_step(particles)
+        # elke 250e stap de snelheden toevoegen, eerste meting overslaan
+        if i % 250 == 0 and i > 0:
+            speeds += [np.linalg.norm(p.v) for p in particles]
+    plt.hist(speeds, bins=20, range=[0, 6], density=True, alpha=0.5, label=r'$V_0$ = ' + str(V_0))
+
+V_0 = 1             # beginsnelheid weer terugzetten
+plt.legend()
+plt.show()
+```
+
+```python
+
+```
+
+```python
 
 ```

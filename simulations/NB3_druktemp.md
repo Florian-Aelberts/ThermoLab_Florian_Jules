@@ -38,6 +38,12 @@ N = 40                         # Aantal deeltjes
 V_0 = 1                        # Startsnelheid van deeltjes
 RADIUS = 0.3                   # Straal van moleculen
 DT = 0.1 * RADIUS / V_0        # Tijdstap om geen botsing te missen
+# Omzettingsfactoren naar SI-eenheden
+MASS_SCALE = 4.8e-26       # kg uitgegaan gemiddelde massa lucht molecuul
+LENGTH_SCALE = 1.6e-9      # m
+VELOCITY_SCALE = 4e2       # m/s
+TIME_SCALE = LENGTH_SCALE / VELOCITY_SCALE  # s
+
 ```
 
 <!-- #region tags=[] -->
@@ -63,6 +69,7 @@ class ParticleClass:
     
     @property
     def kin_energy(self):
+        #de np.dot() is in dit geval slomer dan zelf het "dot prodcut" bereken, aangezien het kleine vecotr is. Ik laat het zo staan want het is wel makkelijker leezbaarder
         return 1/2 * self.m * np.dot(self.v, self.v)
     
 def collide_detection(p1: ParticleClass, p2: ParticleClass) -> bool:
@@ -120,6 +127,8 @@ def create_particles(particles):
 
 # note dat deze handle_collisions functie anders is dan we gedaan in brownian motion
 # controleer zelf welke van de twee functies sneller is (wat, zoals gezegd, sterk afhangt van het aantal deeltjes!)
+# We beginnen j steeds één positie verder dan i, zodat elk paar deeltjes maar één keer wordt gecontroleerd.
+# Dit houd in dat deze nieuwe versie(zeker voor hogere N) een stuk sneller is.
 def handle_collisions(particles):
     """ alle onderlinge botsingen afhandelen voor deeltjes in lijst """
     num_particles = len(particles)
@@ -140,7 +149,7 @@ def take_time_step(particles):
         p.update_position()
     handle_collisions(particles)
     handle_walls(particles)  
-
+ 
 ```
 
 <!-- #region tags=[] -->
@@ -222,8 +231,19 @@ Schrijf een functie die de temperatuur van het gas in onze simulatie bepaalt:
 
 ```python tags=["NB3_tempfun"]
 def temperature(particles) -> float:
-    temp = 0.0 
-    ### YOUR CODE HERE ###
+    temp = 0.0
+    v_avg = 0.0
+    k = 1.380649e-23                    # constante van Boltzmann in J/K
+
+    # gemiddelde van v^2 over alle deeltjes
+    for p in particles:
+        v_avg += np.dot(p.v, p.v) / len(particles)
+
+    massa = particles[0].m * MASS_SCALE     # massa in kg
+    snelheid = VELOCITY_SCALE               # omrekenen naar m/s
+
+    # 2 vrijheidsgraden: kT = 1/2 * m * <v^2>
+    temp = massa * v_avg * snelheid**2 / (2 * k)
     return temp
 ```
 
@@ -236,23 +256,21 @@ Gebruik deze functie om een simulatie te maken waarin je de temperatuur als func
 <!-- #endregion -->
 
 ```python tags=["NB3_check_const_temp"]
-# ruimte voor uitwerking
-
 particles = []
-temperatures = np.zeros(100, dtype=float)
-times = np.linspace(1, 100, 100)
+temperatures = np.zeros(100, dtype=float)       # lege array voor de temperatuur
+times = np.arange(1, 101) * DT * TIME_SCALE     # tijd in seconden
 
 create_particles(particles)
 for i in range(100):
     take_time_step(particles)
     # vastleggen van temperatuur per tijdstap
-    ### YOUR CODE HERE ###
+    temperatures[i] = temperature(particles)
 
 plt.figure()
-plt.xlabel('Time')
-plt.ylabel('Temperature')
+plt.xlabel(r'$t$ (s)')
+plt.ylabel(r'$T$ (K)')
 # plotten van tijd tegen temperatuur
-### YOUR CODE HERE ###
+plt.plot(times, temperatures)
 plt.show()
 ```
 
@@ -344,11 +362,16 @@ Wat zou je als verklaring hiervoor geven?
 
 ```python tags=["NB3_plot_pres"]
 particles = []
-pressures = np.zeros(100, dtype=float)
-times = np.linspace(1, 100, 100)
+pressures = np.zeros(100, dtype=float)      # lege array voor de druk
+times = np.linspace(1, 100, 100)            # tijdstappen 1 t/m 100
 
-### YOUR CODE HERE ###
 
+create_particles(particles)
+for i in range(100):
+    take_time_step(particles)
+    pressures[i] = pressure                 # druk van deze tijdstap opslaan
+
+# druk plotten als functie van de tijdstap
 plt.figure()
 plt.xlabel('Time [step]')
 plt.ylabel('Pressure [a.u.]')
@@ -356,7 +379,6 @@ plt.ylabel('Pressure [a.u.]')
 plt.plot(times, pressures, '-r')
 
 plt.show()
-
 ```
 
 <!-- #region tags=[] -->
@@ -376,8 +398,29 @@ Zet je initiële waarden weer terug.
 <!-- #endregion -->
 
 ```python tags=[]
-### YOUR CODE HERE ###
+#Initiele waardes aanpassen
+N = 400                             # 10 keer zoveel deeltjes
+BOX_SIZE_0 = 10 * np.sqrt(10)       # oppervlak ook 10 keer zo groot, dichtheid blijft gelijk
 
+create_particles(particles)
+for i in range(100):
+    take_time_step(particles)
+    pressures[i] = pressure         # druk opslaan
+
+# druk plotten
+plt.figure()
+plt.xlabel('Time [step]')
+plt.ylabel('Pressure [a.u.]')
+
+plt.plot(times, pressures, '-r')
+
+plt.show()
+
+# Initiele waarden terugzetten
+N = 40
+BOX_SIZE_0 = 10
+#gevolgen opdracht 5:
+#als je het volume niet aanpast zal de dichtheid van deeltjes veel hoger zijn dan eerst en dus zal de gemiddlede druk ook hoger worden.
 ```
 
 Een goedkoper alternatief bestaat uit het middelen van de druk over de tijd.
@@ -418,15 +461,28 @@ Kopieer nu je code voor de simulatie waarin je de druk als functie van de tijd h
 
 ```python
 particles = []
-N_steps = 500 
+N_steps = 500                               # meer stappen om de middeling te zien
 pressures = np.zeros(N_steps, dtype=float)
 
 times = np.linspace(1, N_steps, N_steps)
 
 create_particles(particles)
 
-### YOUR CODE HERE ###
+# Beginwaarde van de druk
+pressure = 0.0
 
+for i in range(N_steps):
+    take_time_step(particles)
+    pressures[i] = pressure                 # gemiddelde druk opslaan
+
+# druk plotten als functie van de tijdstap
+plt.figure()
+plt.xlabel('Time [step]')
+plt.ylabel('Pressure [a.u.]')
+
+plt.plot(times, pressures, '-r')
+
+plt.show()
 ```
 
 Met de middeling kun je beter zien wat de gemiddelde waarde voor de druk in dit systeem is. Als dit voor jouw simulatie lastig is kan je de factor `alpha` aanpassen in de functie 'handle_walls`, zodat je over een langere periode het gemiddelde neemt. Hou daarbij wel rekening met de eis in [bovenstaande formule](int_norm)
@@ -437,7 +493,7 @@ We kunnen de gevonden druk nu wel uitdrukken in SI-eenheden met behulp van de vo
 ```
 
 ```{solution} ex-druktemp-7
-### YOUR CODE HERE ###
+Dat de druk niet op 10 bar uitkomt, komt doordat ons model een versimpeling van de werkelijkheid is. We werken maar met een beperkt aantal deeltjes, de eigenschappen daarvan zijn geschat en ook de omrekenfactoren zijn niet exact. Daarom komt de berekende druk niet helemaal overeen met die in een echte fietsband
 ```
 
 
@@ -449,7 +505,7 @@ Leg op basis van de vormen die je ziet en de bijbehorende wiskunde uit dat dit e
 ```
 
 ```{solution} ex-druktemp-8
-### YOUR CODE HERE ###
+Het heet een exponentieel voortschrijdend gemiddelde omdat het gemiddelde bij elke tijdstap opnieuw wordt berekend uit de nieuwe drukwaarde en het vorige gemiddelde. Oude drukwaarden tellen daardoor steeds minder mee, want hun invloed neemt exponentieel af. Zo worden de schommelingen in de druk gedempt en krijg je een vloeiendere grafiek. De naam past dus goed: het gemiddelde schuift met de tijd mee en hoe ouder een meting is, hoe minder die nog uitmaakt.
 ```
 
 
@@ -479,7 +535,25 @@ Controleer of je uitkomst overeenkomt met de theorie en verifieer hiermee de cod
 ```
 
 ```python
-### YOUR CODE HERE ###
+# Gemiddelde kwadratische snelheid berekenen
+v_avg = 0.0
+for p in particles:
+    v_avg += np.dot(p.v, p.v) / len(particles)
+
+# Omzetten naar SI-eenheden
+massa = particles[0].m * MASS_SCALE
+snelheid = v_avg * VELOCITY_SCALE**2
+oppervlak = (BOX_SIZE_0 * LENGTH_SCALE)**2
+
+# Theoretische druk berekenen
+druk_theory = massa * len(particles) * snelheid / (2 * oppervlak)
+
+# Gemiddelde druk uit de simulatie omzetten naar Pascal(eigelijk N/m want niet 3d)
+druk_simulatie = np.mean(pressures) * MASS_SCALE * VELOCITY_SCALE / (LENGTH_SCALE * TIME_SCALE)
+
+print('Theoretische druk:', druk_theory, 'N/m')
+print('Gemiddelde druk simulatie:', druk_simulatie, 'N/m')
+print(f'Het procentuele verschil is {abs(druk_theory - druk_simulatie) / druk_theory * 100:.1f}%. De theoretische druk en de simulatie komen dus overeen.')
 ```
 
 In [de formule voor de tweedimensionale druk](2d_pressure) kan je de structuur van de ideale gaswet herkennen. 
@@ -493,7 +567,31 @@ Herleid dezelfde formule af voor het driedimensionale geval. Laat zien welke rel
 
 ```{solution} ex-druktemp9b
 Geef hier de relatie tussen de constanten...
-### YOUR CODE HERE ###
+
+P = (N * m / (3 * V)) * <v^2>
+
+De gemiddelde kinetische energie van één deeltje is:
+
+<E_k> = 1/2 * m * <v^2> = 3/2 * k_B * T
+
+Hieruit volgt:
+
+m * <v^2> = 3 * k_B * T
+
+Invullen in de drukformule geeft:
+
+P = (N / (3 * V)) * 3 * k_B * T
+
+P * V = N * k_B * T
+
+ideale gaswet is:
+
+P * V = n * R * T
+
+Omdat N = n * N_A geldt:
+
+R = N_A * k_B
+
 ```
 
 
@@ -519,7 +617,66 @@ Je ziet dat de druk een statistisch bepaalde grootheid is die met de tijd variee
 ```
 
 ```python
-### YOUR CODE HERE ###
+# Simulatie met 40 deeltjes
+N = 40
+particles = []
+pressures_40 = np.zeros(10000)          # lange simulatie voor een goed histogram
+
+create_particles(particles)
+
+for i in range(len(pressures_40)):
+    take_time_step(particles)
+    pressures_40[i] = pressure
+
+breedte_40 = np.std(pressures_40)       # breedte = standaarddeviatie
+gemiddelde_40 = np.mean(pressures_40)
+
+# Histogram maken voor 40 deeltjes
+plt.figure()
+plt.hist(pressures_40, bins=30)
+plt.xlabel('Druk')
+plt.ylabel('Aantal metingen')
+plt.title('Drukverdeling bij 40 deeltjes')
+plt.show()
+
+
+# Simulatie met 80 deeltjes
+N = 80
+particles = []
+pressures_80 = np.zeros(10000)
+
+create_particles(particles)
+
+for i in range(len(pressures_80)):
+    take_time_step(particles)
+    pressures_80[i] = pressure
+
+breedte_80 = np.std(pressures_80)
+gemiddelde_80 = np.mean(pressures_80)
+
+# Histogram maken voor 80 deeltjes
+plt.figure()
+plt.hist(pressures_80, bins=30)
+plt.xlabel('Druk')
+plt.ylabel('Aantal metingen')
+plt.title('Drukverdeling bij 80 deeltjes')
+plt.show()
+
+
+# De relatieve variatie berekenen
+variatie_40 = breedte_40 / gemiddelde_40        # breedte gedeeld door gemiddelde
+variatie_80 = breedte_80 / gemiddelde_80
+
+# Bij meer deeltjes wordt de relatieve variatie ongeveer kleiner met 1 / sqrt(N).
+# Daarom kunnen we de meting bij 80 deeltjes gebruiken om een schatting te maken
+# voor 10^23 deeltjes. We schalen de variatie met sqrt(80 / 10^23).
+
+variatie_1023 = variatie_80 * np.sqrt(80 / 10**23)
+
+print(f'Relatieve variatie bij 40 deeltjes: {variatie_40:.4f}')
+print(f'Relatieve variatie bij 80 deeltjes: {variatie_80:.4f}')
+print(f'Geschatte relatieve variatie bij 10^23 deeltjes: {variatie_1023:.2e}')
+N = 40 # zet het aantal deeltjes weer terug op 40
 ```
 
 ```python
